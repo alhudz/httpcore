@@ -115,6 +115,43 @@ async def test_http2_connection_post_request():
 
 
 @pytest.mark.anyio
+async def test_http2_connection_with_local_protocol_error():
+    """
+    Illegal characters in the request method, target, header names or header
+    values are rejected before anything is written to the network, matching
+    the behaviour of the HTTP/1.1 implementation.
+    """
+    origin = httpcore.Origin(b"https", b"example.com", 443)
+    stream = httpcore.AsyncMockStream([])
+    async with httpcore.AsyncHTTP2Connection(origin=origin, stream=stream) as conn:
+        with pytest.raises(httpcore.LocalProtocolError) as exc_info:
+            await conn.request(
+                "GET", "https://example.com/", headers={"X-Inject": "a\r\nb: c"}
+            )
+        assert str(exc_info.value) == "Illegal header value b'a\\r\\nb: c'"
+
+        with pytest.raises(httpcore.LocalProtocolError) as exc_info:
+            await conn.request(
+                "GET", "https://example.com/", headers=[(b"x-inject: a\r\nb", b"c")]
+            )
+        assert str(exc_info.value) == "Illegal header name b'x-inject: a\\r\\nb'"
+
+        with pytest.raises(httpcore.LocalProtocolError) as exc_info:
+            await conn.request(b"GE\r\nT", "https://example.com/")
+        assert str(exc_info.value) == "Illegal method characters"
+
+        url = httpcore.URL(
+            scheme=b"https",
+            host=b"example.com",
+            port=443,
+            target=b"/ HTTP/1.1\r\nHost: example.org\r\n\r\nGET /",
+        )
+        with pytest.raises(httpcore.LocalProtocolError) as exc_info:
+            await conn.request("GET", url)
+        assert str(exc_info.value) == "Illegal target characters"
+
+
+@pytest.mark.anyio
 async def test_http2_connection_with_remote_protocol_error():
     """
     If a remote protocol error occurs, then no response will be returned,

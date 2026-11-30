@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import enum
 import logging
+import re
 import time
 import types
 import typing
@@ -31,6 +32,31 @@ def has_body_headers(request: Request) -> bool:
         k.lower() == b"content-length" or k.lower() == b"transfer-encoding"
         for k, v in request.headers
     )
+
+
+# HTTP/2 header blocks are length prefixed rather than line based, so `h2` does
+# not reject names and values that have no HTTP/1.1 representation. Apply the
+# same rules that `h11` applies for us on HTTP/1.1, so that a `CR`, `LF` or
+# `NUL` cannot reach an intermediary that downgrades the request.
+# https://www.rfc-editor.org/rfc/rfc9113#section-8.2.1
+HEADER_NAME_RE = re.compile(rb"[!#$%&'*+\-.^_`|~0-9a-z]+")
+HEADER_VALUE_RE = re.compile(rb"([^\x00\s]+([ \t]+[^\x00\s]+)*)?")
+REQUEST_LINE_RE = re.compile(rb"[\x21-\x7e]+")
+
+
+def validate_request_headers(headers: list[tuple[bytes, bytes]]) -> None:
+    for name, value in headers:
+        if name == b":method":
+            if REQUEST_LINE_RE.fullmatch(value) is None:
+                raise LocalProtocolError("Illegal method characters")
+        elif name == b":path":
+            if REQUEST_LINE_RE.fullmatch(value) is None:
+                raise LocalProtocolError("Illegal target characters")
+        else:
+            if not name.startswith(b":") and HEADER_NAME_RE.fullmatch(name) is None:
+                raise LocalProtocolError(f"Illegal header name {name!r}")
+            if HEADER_VALUE_RE.fullmatch(value) is None:
+                raise LocalProtocolError(f"Illegal header value {value!r}")
 
 
 class HTTPConnectionState(enum.IntEnum):
@@ -245,6 +271,7 @@ class HTTP2Connection(ConnectionInterface):
                 b"transfer-encoding",
             )
         ]
+        validate_request_headers(headers)
 
         self._h2_state.send_headers(stream_id, headers, end_stream=end_stream)
         self._h2_state.increment_flow_control_window(2**24, stream_id=stream_id)
