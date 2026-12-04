@@ -23,6 +23,18 @@ def test_url_with_port():
     assert bytes(url) == b"https://www.example.com:443/"
 
 
+def test_url_with_path_parameters():
+    """
+    The `;params` portion of the final path segment is part of the request
+    target, and is preserved rather than stripped from the URL.
+    """
+    url = httpcore.URL("https://www.example.com/path;k=v?q=1")
+    assert url == httpcore.URL(
+        scheme="https", host="www.example.com", port=None, target="/path;k=v?q=1"
+    )
+    assert bytes(url) == b"https://www.example.com/path;k=v?q=1"
+
+
 def test_url_with_invalid_argument():
     with pytest.raises(TypeError) as exc_info:
         httpcore.URL(123)  # type: ignore

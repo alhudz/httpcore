@@ -265,7 +265,10 @@ class URL:
             target: The target of the HTTP request. Such as `"/items?search=red"`.
         """
         if url:
-            parsed = urllib.parse.urlparse(enforce_bytes(url, name="url"))
+            # `urlsplit` rather than `urlparse`, since the latter follows
+            # RFC 1808 and peels any `;params` off the final path segment,
+            # dropping that portion of the request target.
+            parsed = urllib.parse.urlsplit(enforce_bytes(url, name="url"))
             self.scheme = parsed.scheme
             self.host = parsed.hostname or b""
             self.port = parsed.port
