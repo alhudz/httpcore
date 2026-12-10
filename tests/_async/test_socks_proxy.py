@@ -195,3 +195,60 @@ async def test_socks5_request_incorrect_auth():
         assert str(exc_info.value) == "Invalid username/password"
 
         assert not proxy.connections
+
+
+@pytest.mark.anyio
+async def test_socks5_request_to_wss_origin():
+    """
+    Send a request to a 'wss' origin via a SOCKS proxy.
+
+    The 'wss' scheme requires TLS, in the same way that 'https' does.
+    """
+    network_backend = httpcore.AsyncMockBackend(
+        [
+            # The initial socks CONNECT
+            #   v5 NOAUTH
+            b"\x05\x00",
+            #   v5 SUC RSV IP4 127  .0  .0  .1     :80
+            b"\x05\x00\x00\x01\xff\x00\x00\x01\x00\x50",
+            # The actual response from the remote server
+            b"HTTP/1.1 101 Switching Protocols\r\n",
+            b"Connection: upgrade\r\n",
+            b"Upgrade: websocket\r\n",
+            b"\r\n",
+        ]
+    )
+
+    called = []
+
+    async def trace(name, kwargs):
+        called.append(name)
+
+    async with httpcore.AsyncConnectionPool(
+        proxy=httpcore.Proxy("socks5://localhost:8080/"),
+        network_backend=network_backend,
+    ) as proxy:
+        async with proxy.stream(
+            "GET",
+            "wss://example.com/",
+            headers={"Connection": "upgrade", "Upgrade": "websocket"},
+            extensions={"trace": trace},
+        ) as response:
+            assert response.status == 101
+
+    assert called == [
+        "socks.connect_tcp.started",
+        "socks.connect_tcp.complete",
+        "socks.setup_socks5_connection.started",
+        "socks.setup_socks5_connection.complete",
+        "socks.start_tls.started",
+        "socks.start_tls.complete",
+        "http11.send_request_headers.started",
+        "http11.send_request_headers.complete",
+        "http11.send_request_body.started",
+        "http11.send_request_body.complete",
+        "http11.receive_response_headers.started",
+        "http11.receive_response_headers.complete",
+        "http11.response_closed.started",
+        "http11.response_closed.complete",
+    ]
