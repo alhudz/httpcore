@@ -153,6 +153,63 @@ class HTTP1ThenHTTP2Backend(AsyncMockBackend):
 
 
 @pytest.mark.anyio
+async def test_proxy_tunneling_to_ipv6_origin():
+    """
+    The `CONNECT` target for an IPv6 origin encloses the address in square
+    brackets, so that it stays separable from the port.
+
+    * https://tools.ietf.org/html/rfc3986#section-3.2.2
+    """
+
+    class RecordWriteStream(AsyncMockStream):
+        def __init__(self, buffer: typing.List[bytes]) -> None:
+            super().__init__(buffer)
+            self.written = b""
+
+        async def write(
+            self, buffer: bytes, timeout: typing.Optional[float] = None
+        ) -> None:
+            self.written += buffer
+
+    class RecordWriteBackend(AsyncMockBackend):
+        def __init__(self, buffer: typing.List[bytes]) -> None:
+            super().__init__(buffer)
+            self.stream = RecordWriteStream(list(buffer))
+
+        async def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: typing.Optional[float] = None,
+            local_address: typing.Optional[str] = None,
+            socket_options: typing.Optional[typing.Iterable[SOCKET_OPTION]] = None,
+        ) -> AsyncNetworkStream:
+            return self.stream
+
+    network_backend = RecordWriteBackend(
+        [
+            # The initial response to the proxy CONNECT
+            b"HTTP/1.1 200 OK\r\n\r\n",
+            # The actual response from the remote server
+            b"HTTP/1.1 200 OK\r\n",
+            b"Content-Length: 0\r\n",
+            b"\r\n",
+        ]
+    )
+
+    async with AsyncConnectionPool(
+        proxy=Proxy("http://localhost:8080/"),
+        network_backend=network_backend,
+    ) as proxy:
+        response = await proxy.request("GET", "https://[2001:db8::1]/")
+        assert response.status == 200
+
+    assert network_backend.stream.written.startswith(
+        b"CONNECT [2001:db8::1]:443 HTTP/1.1\r\nHost: [2001:db8::1]:443\r\n"
+    )
+
+
+@pytest.mark.anyio
 async def test_proxy_tunneling_http2():
     """
     Send an HTTP/2 request via a proxy.

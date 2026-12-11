@@ -23,6 +23,25 @@ def test_url_with_port():
     assert bytes(url) == b"https://www.example.com:443/"
 
 
+def test_url_with_ipv6_host():
+    """
+    An IPv6 address is enclosed in square brackets whenever the URL authority
+    is rendered, but is stored unbracketed so that it can be connected to.
+
+    * https://tools.ietf.org/html/rfc3986#section-3.2.2
+    """
+    url = httpcore.URL("https://[2001:db8::1]:8443/")
+    assert url == httpcore.URL(
+        scheme="https", host="2001:db8::1", port=8443, target="/"
+    )
+    assert bytes(url) == b"https://[2001:db8::1]:8443/"
+    assert str(url.origin) == "https://[2001:db8::1]:8443"
+
+    url = httpcore.URL("https://[2001:db8::1]/")
+    assert bytes(url) == b"https://[2001:db8::1]/"
+    assert str(url.origin) == "https://[2001:db8::1]:443"
+
+
 def test_url_with_invalid_argument():
     with pytest.raises(TypeError) as exc_info:
         httpcore.URL(123)  # type: ignore

@@ -106,6 +106,18 @@ DEFAULT_PORTS = {
 }
 
 
+def format_host(host: bytes) -> bytes:
+    """
+    Render a host as it appears in a URI authority or a `Host` header, enclosing
+    IPv6 addresses in square brackets.
+
+    * https://tools.ietf.org/html/rfc3986#section-3.2.2
+    """
+    if b":" in host and not host.startswith(b"["):
+        return b"[" + host + b"]"
+    return host
+
+
 def include_request_headers(
     headers: list[tuple[bytes, bytes]],
     *,
@@ -117,9 +129,9 @@ def include_request_headers(
     if b"host" not in headers_set:
         default_port = DEFAULT_PORTS.get(url.scheme)
         if url.port is None or url.port == default_port:
-            header_value = url.host
+            header_value = format_host(url.host)
         else:
-            header_value = b"%b:%d" % (url.host, url.port)
+            header_value = b"%b:%d" % (format_host(url.host), url.port)
         headers = [(b"Host", header_value)] + headers
 
     if (
@@ -174,7 +186,7 @@ class Origin:
 
     def __str__(self) -> str:
         scheme = self.scheme.decode("ascii")
-        host = self.host.decode("ascii")
+        host = format_host(self.host).decode("ascii")
         port = str(self.port)
         return f"{scheme}://{host}:{port}"
 
@@ -302,9 +314,10 @@ class URL:
         )
 
     def __bytes__(self) -> bytes:
+        host = format_host(self.host)
         if self.port is None:
-            return b"%b://%b%b" % (self.scheme, self.host, self.target)
-        return b"%b://%b:%d%b" % (self.scheme, self.host, self.port, self.target)
+            return b"%b://%b%b" % (self.scheme, host, self.target)
+        return b"%b://%b:%d%b" % (self.scheme, host, self.port, self.target)
 
     def __repr__(self) -> str:
         return (

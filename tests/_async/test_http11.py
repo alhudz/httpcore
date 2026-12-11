@@ -1,3 +1,5 @@
+import typing
+
 import pytest
 
 import httpcore
@@ -30,6 +32,40 @@ async def test_http11_connection():
             repr(conn)
             == "<AsyncHTTP11Connection ['https://example.com:443', IDLE, Request Count: 1]>"
         )
+
+
+@pytest.mark.anyio
+async def test_http11_request_to_ipv6_origin():
+    """
+    The `Host` header of a request to an IPv6 origin encloses the address
+    in square brackets, so that it stays separable from the port.
+
+    * https://tools.ietf.org/html/rfc3986#section-3.2.2
+    """
+
+    class RecordWriteStream(httpcore.AsyncMockStream):
+        def __init__(self, buffer: typing.List[bytes]) -> None:
+            super().__init__(buffer)
+            self.written = b""
+
+        async def write(
+            self, buffer: bytes, timeout: typing.Optional[float] = None
+        ) -> None:
+            self.written += buffer
+
+    origin = httpcore.Origin(b"http", b"2001:db8::1", 8080)
+    stream = RecordWriteStream(
+        [
+            b"HTTP/1.1 200 OK\r\n",
+            b"Content-Length: 0\r\n",
+            b"\r\n",
+        ]
+    )
+    async with httpcore.AsyncHTTP11Connection(origin=origin, stream=stream) as conn:
+        response = await conn.request("GET", "http://[2001:db8::1]:8080/")
+        assert response.status == 200
+
+    assert stream.written == b"GET / HTTP/1.1\r\nHost: [2001:db8::1]:8080\r\n\r\n"
 
 
 @pytest.mark.anyio

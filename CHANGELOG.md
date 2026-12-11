@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## Unreleased
 
 - Fix `max_keepalive_connections` not being properly handled. (#1000)
+- Enclose IPv6 addresses in square brackets when rendering the `Host` header, the `CONNECT` target, and absolute-form request targets.
 
 ## Version 1.0.9 (April 24th, 2025)
 
